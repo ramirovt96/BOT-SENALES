@@ -112,6 +112,28 @@ def test_seguimiento_evalua_aciertos():
     assert ev["por_papel"]["X"]["acierto"] == 1.0
 
 
+def test_brechas_detecta_desalineada_y_escala():
+    import arbitraje
+    idx = pd.bdate_range("2025-01-01", periods=300)
+    rng = np.random.default_rng(9)
+    tc = pd.Series(1500.0, index=idx)
+    uni = {"A": ("A", 10, ""), "B": ("B", 5, ""), "C": ("C", 1, ""), "D": ("D", 25, "")}
+    adrs, locs = {}, {}
+    for i, t in enumerate(uni):
+        p = pd.Series(20 + rng.normal(0, 1, 300).cumsum() * 0.1, index=idx).abs() + 5
+        adrs[t] = pd.DataFrame({"Close": p})
+        ruido = 1 + rng.normal(0, 0.003, 300)
+        locs[t] = pd.DataFrame({"Close": p * tc / uni[t][1] * ruido})
+    locs["C"] = locs["C"] / 10                              # local en otra escala
+    diarias, esc = arbitraje.brechas_diarias(locs, adrs, uni)
+    assert esc["C"] == 10 and abs(diarias["C"].mean()) < 0.01
+    foto = {"momento": "2026-01-01T16:15", "ccl": 1500, "pares": {
+        "A": {"brecha": 0.03}, "B": {"brecha": 0.0}, "C": {"brecha": 0.0}, "D": {"brecha": 0.001}}}
+    res = {r["ticker"]: r for r in arbitraje.evaluar_pares(foto, diarias, [], uni)}
+    assert res["A"]["desalineada"] and res["A"]["lado"] == "local cara"
+    assert not res["B"]["desalineada"]
+
+
 def test_sin_mirar_el_futuro():
     """Cambiar los precios futuros no puede cambiar la señal de hoy."""
     df = serie_simulada()

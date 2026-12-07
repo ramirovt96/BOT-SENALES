@@ -100,23 +100,61 @@ button{font:inherit;color:inherit}
 .anios span{font-size:13px;border:1px solid var(--linea);border-radius:6px;padding:3px 8px}
 .anios b{font-weight:700;margin-right:4px}
 .pie{padding:20px 16px 40px;color:var(--suave);font-size:13px;max-width:62ch}
+.vistas{display:grid;grid-template-columns:1fr 1fr;margin:14px 16px 0;border:1.5px solid var(--sobre-pizarra);border-radius:8px;overflow:hidden}
+.vistas button{background:transparent;border:0;color:var(--sobre-pizarra);padding:8px 0;font-weight:650;cursor:pointer}
+.vistas button[aria-selected="true"]{background:var(--sobre-pizarra);color:var(--pizarra)}
+.cabecera{padding-bottom:16px}
+.provisoria{display:inline-block;margin-top:10px;font-size:13px;font-weight:650;padding:3px 10px;border-radius:6px;background:#e8b04a;color:#1d1a10}
+.brechas-intro{padding:16px;border-bottom:1px solid var(--linea);font-size:15px;color:var(--suave)}
+.brechas-intro p{margin:0 0 8px;max-width:62ch}
+.brechas-intro strong{color:var(--tinta)}
+.br{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:14px 16px;border-bottom:1px solid var(--linea)}
+.br .tk{font-size:26px}
+.br .valor{font-size:22px;font-weight:750;justify-self:end;align-self:center}
+.br .det{grid-column:1 / -1;font-size:14px;color:var(--suave)}
+.escala{grid-column:1 / -1;position:relative;height:22px;margin-top:4px}
+.escala .eje{position:absolute;left:0;right:0;top:10px;height:2px;background:var(--linea)}
+.escala .banda{position:absolute;top:5px;height:12px;background:var(--superficie);border:1px solid var(--linea);border-radius:3px}
+.escala .medio{position:absolute;top:3px;width:2px;height:16px;background:var(--suave)}
+.escala .punto{position:absolute;top:4px;width:14px;height:14px;border-radius:50%;margin-left:-7px;background:var(--tinta)}
+.escala .punto.alerta{background:var(--vender)}
+.tag{display:inline-block;font-size:13px;font-weight:700;padding:2px 9px;border-radius:5px;margin-right:6px}
+.tag.cara{background:var(--vender);color:#fff} .tag.barata{background:var(--comprar);color:#fff}
+.tag.rango{box-shadow:inset 0 0 0 1.5px var(--afuera);color:var(--afuera)}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <header class="cabecera">
   <h1>Señales</h1>
   <div class="dato" id="cab-datos"><span>Cargando datos…</span></div>
+  <div id="cab-modo"></div>
+  <div class="vistas" role="tablist" aria-label="Vista">
+    <button role="tab" id="tab-senales" aria-selected="true">Señales</button>
+    <button role="tab" id="tab-brechas" aria-selected="false">Brechas</button>
+  </div>
 </header>
-<section class="balance" id="balance" aria-live="polite"></section>
-<nav class="filtros" id="filtros" aria-label="Filtrar por sugerencia"></nav>
-<ul class="pizarra" id="pizarra"></ul>
+<div id="vista-senales">
+  <section class="balance" id="balance" aria-live="polite"></section>
+  <nav class="filtros" id="filtros" aria-label="Filtrar por sugerencia"></nav>
+  <ul class="pizarra" id="pizarra"></ul>
+</div>
+<div id="vista-brechas" hidden>
+  <section class="brechas-intro" id="brechas-intro"></section>
+  <div id="brechas"></div>
+</div>
 <p class="pie">Señales generadas por reglas de análisis técnico probadas sobre datos pasados. Son un experimento para medir si aciertan, no una recomendación de inversión. Precios en dólares del ADR; la acción local cotiza al CCL contra él.</p>
 
 <div class="detalle" id="detalle" role="dialog" aria-modal="true" aria-labelledby="d-tk"></div>
 
 <script>
 const fmtN = (x, d = 2) => x == null ? "s/d" : x.toLocaleString("es-AR", {minimumFractionDigits: d, maximumFractionDigits: d});
-const fmtP = (x, signo = true) => x == null ? "s/d" : (signo && x > 0 ? "+" : "") + (x * 100).toLocaleString("es-AR", {minimumFractionDigits: 1, maximumFractionDigits: 1}) + "%";
+const fmtP = (x, signo = true) => {
+  if (x == null) return "s/d";
+  const r = Math.round(x * 1000) / 10;               // a un decimal, sin "-0,0"
+  const v = Object.is(r, -0) || r === 0 ? 0 : r;
+  return (signo && v > 0 ? "+" : "") + v.toLocaleString("es-AR", {minimumFractionDigits: 1, maximumFractionDigits: 1}) + "%";
+};
 const fmtF = s => s ? s.split("-").reverse().join("/") : "";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const TEXTO = {COMPRAR: "Comprar", VENDER: "Vender", MANTENER: "Mantener", AFUERA: "Afuera"};
@@ -143,11 +181,18 @@ function cabecera(d) {
   const fx = d.fx && d.fx.ccl ? `<span>CCL <b>${fmtN(d.fx.ccl)}</b></span>` : "";
   c.innerHTML = `<span>Datos al <b>${esc(fmtF(d.generado))}</b></span>${fx}<span><b>${d.papeles.length}</b> papeles</span>`;
 
+  const hora = d.actualizado ? d.actualizado.slice(11, 16) : "";
+  document.getElementById("cab-modo").innerHTML = d.modo === "provisorio"
+    ? `<span class="provisoria">Provisoria de las ${esc(hora)}: puede cambiar al cierre</span>` : "";
+  if (d.arbitraje && d.arbitraje.ccl) c.innerHTML = c.innerHTML.replace(/CCL <b>[^<]*<\/b>/, `CCL <b>${fmtN(d.arbitraje.ccl)}</b>`);
+
   const s = d.seguimiento, b = document.getElementById("balance");
   const gana = d.papeles.filter(p => p.historial.le_gana_a_bh).length;
   let seg;
-  if (!s || !s.evaluadas) {
-    seg = `<p><strong>Seguimiento en curso.</strong> Arrancó el ${esc(fmtF(s && s.inicio))}; cada sugerencia se evalúa ${s ? s.horizonte : 20} ruedas después. ${s ? s.registradas : 0} registradas hasta hoy.</p>`;
+  if (!s || !s.inicio) {
+    seg = `<p><strong>Seguimiento por arrancar.</strong> La primera sugerencia se registra con la señal definitiva de hoy, después del cierre.</p>`;
+  } else if (!s.evaluadas) {
+    seg = `<p><strong>Seguimiento en curso.</strong> Arrancó el ${esc(fmtF(s.inicio))}; cada sugerencia se evalúa ${s.horizonte} ruedas después. ${s.registradas} registradas hasta hoy.</p>`;
   } else {
     seg = `<p><strong>Acertó ${fmtP(s.acierto, false)}</strong> de ${s.evaluadas} sugerencias evaluadas a ${s.horizonte} ruedas. Comprado rindió ${fmtP(s.ret_medio_comprado)} en promedio; afuera el papel hizo ${fmtP(s.ret_medio_afuera)}.</p>`;
   }
@@ -185,6 +230,45 @@ function pizarra(d) {
   ul.onclick = e => { const b = e.target.closest(".fila"); if (b) abrir(b.dataset.t); };
 }
 
+function brechas(d) {
+  const a = d.arbitraje, intro = document.getElementById("brechas-intro"), cont = document.getElementById("brechas");
+  if (!a || !a.pares || !a.pares.length) {
+    intro.innerHTML = `<p>Todavía no hay datos de brechas. La primera foto se toma el próximo día hábil a las 16:07.</p>`;
+    cont.innerHTML = ""; return;
+  }
+  const alertas = a.pares.filter(p => p.desalineada).length;
+  const momento = a.momento ? `${fmtF(a.momento.slice(0, 10))} a las ${a.momento.slice(11, 16)}` : null;
+  intro.innerHTML = `
+    <p><strong>${alertas ? `${alertas} ${alertas === 1 ? "par desalineado" : "pares desalineados"}` : "Todos los pares en rango"}</strong>${momento ? `, foto del ${esc(momento)}` : ", con precios de cierre (no simultáneos)"}.</p>
+    <p>Brecha: cuánto se aparta el CCL implícito de cada acción del CCL de mercado. Positiva, la local está cara contra su ADR; negativa, barata. Se marca cuando se aleja más de ${fmtN(a.umbral_z, 0)} desvíos de su rango y más que el costo de operar (${fmtP(a.costo, false)}).</p>`;
+  const max = Math.max(0.01, ...a.pares.map(p => Math.abs(p.brecha) * 1.15), ...a.pares.map(p => Math.abs(p.media) + 2.5 * p.desvio));
+  const x = v => (50 + v / max * 50).toFixed(1) + "%";
+  cont.innerHTML = a.pares.map(p => {
+    const tag = p.desalineada ? `<span class="tag ${p.lado === "local cara" ? "cara" : "barata"}">${p.lado === "local cara" ? "Local cara" : "Local barata"}</span>` : `<span class="tag rango">En rango</span>`;
+    const rev = p.reversion && p.reversion.eventos ? ` En el pasado, ${fmtP(p.reversion.pct, false)} de las desviaciones así volvieron a su rango en 5 ruedas (${p.reversion.volvio} de ${p.reversion.eventos}).` : "";
+    const sim = p.simultanea ? (p.hora_local ? ` Precios de las ${esc(p.hora_local)} (local) y ${esc(p.hora_adr)} (ADR).` : "") : " Precios no simultáneos: tomalo con cuidado.";
+    return `<div class="br">
+      <span class="tk">${esc(p.ticker)}</span>
+      <span class="valor ${p.desalineada ? (p.brecha > p.media ? "baja" : "suba") : ""}">${fmtP(p.brecha)}</span>
+      <div class="det">${tag}Local ${esc(p.local)}. Rango habitual ${fmtP(p.media)} ± ${fmtP(p.desvio, false)}, z ${fmtN(p.z, 1)}.</div>
+      <div class="escala" aria-hidden="true"><div class="eje"></div>
+        <div class="banda" style="left:${x(p.media - 2 * p.desvio)};width:calc(${x(p.media + 2 * p.desvio)} - ${x(p.media - 2 * p.desvio)})"></div>
+        <div class="medio" style="left:${x(0)}"></div>
+        <div class="punto ${p.desalineada ? "alerta" : ""}" style="left:${x(p.brecha)}"></div></div>
+      <div class="det">${sim}${rev} Rango medido con ${esc(p.rango)}.</div>
+    </div>`;
+  }).join("");
+}
+
+function vista(cual) {
+  document.getElementById("vista-senales").hidden = cual !== "senales";
+  document.getElementById("vista-brechas").hidden = cual !== "brechas";
+  document.getElementById("tab-senales").setAttribute("aria-selected", cual === "senales");
+  document.getElementById("tab-brechas").setAttribute("aria-selected", cual === "brechas");
+}
+document.getElementById("tab-senales").onclick = () => vista("senales");
+document.getElementById("tab-brechas").onclick = () => vista("brechas");
+
 function grafico(p) {
   const s = p.serie, W = 360, H = 200, pad = 6;
   let min = Math.min(...s), max = Math.max(...s);
@@ -214,9 +298,12 @@ function abrir(t) {
   const h = p.historial, su = h.sugerencia, bh = h.buy_and_hold;
   const fx = DATOS.fx && DATOS.fx.pares && DATOS.fx.pares[p.ticker];
   const segP = DATOS.seguimiento && DATOS.seguimiento.por_papel && DATOS.seguimiento.por_papel[p.ticker];
-  const ops = p.ultimas_operaciones.map(o => `<li><span>Compra ${esc(o.compra || "—")} a ${fmtN(o.precio_compra)}
-      <small>${o.venta ? `Venta ${esc(o.venta)} a ${fmtN(o.precio_venta)}` : "Abierta"}</small></span>
-      <span class="${o.resultado > 0 ? "suba" : "baja"}">${fmtP(o.resultado)}</span></li>`).join("");
+  const seg = DATOS.seguimiento || {};
+  const cambios = (seg.cambios || []).filter(c => c.ticker === p.ticker);
+  const ops = cambios.map(c => `<li><span>${c.accion === "COMPRAR" ? "Compra" : "Venta"} el ${esc(fmtF(c.fecha))} a USD ${fmtN(c.precio)}
+      <small>Precio desde entonces</small></span>
+      <span class="${c.desde_entonces > 0 ? "suba" : "baja"}">${fmtP(c.desde_entonces)}</span></li>`).join("");
+  const br = DATOS.arbitraje && (DATOS.arbitraje.pares || []).find(x => x.ticker === p.ticker);
   const anios = Object.entries(p.elecciones).map(([a, c]) => `<span><b>${a}</b>${esc(famDe(c))}</span>`).join("");
   const det = document.getElementById("detalle");
   det.innerHTML = `
@@ -240,9 +327,9 @@ function abrir(t) {
         Cada año la estrategia se eligió mirando solo los años anteriores.</p>
       ${segP ? `<p class="nota">Seguimiento real: acertó ${fmtP(segP.acierto, false)} de ${segP.evaluadas} sugerencias evaluadas.</p>` : ""}
     </section>
-    <section class="seccion"><h2>Últimas operaciones</h2><ul class="ops">${ops || "<li>Sin operaciones todavía.</li>"}</ul></section>
+    <section class="seccion"><h2>Cambios de señal registrados</h2><ul class="ops">${ops || `<li>Sin cambios de señal${seg.inicio ? ` desde que arrancó el seguimiento, el ${esc(fmtF(seg.inicio))}` : " todavía"}. Cuando la sugerencia pase a Comprar o Vender, va a quedar acá con su precio.</li>`}</ul></section>
     <section class="seccion"><h2>Estrategia elegida cada año</h2><div class="anios">${anios}</div></section>
-    ${fx ? `<section class="seccion"><h2>Local contra ADR</h2><p>${fx.brecha > 0 ? "La local está" : "La local está"} ${fmtP(Math.abs(fx.brecha), false)} ${fx.brecha > 0 ? "más cara" : "más barata"} que el ADR al CCL de mercado.</p>${fx.aviso ? `<p class="nota">Ojo: ${esc(fx.aviso)}.</p>` : ""}</section>` : ""}
+    ${br ? `<section class="seccion"><h2>Local contra ADR</h2><p>La local ${esc(p.local)} está ${fmtP(Math.abs(br.brecha), false)} ${br.brecha > 0 ? "más cara" : "más barata"} que el ADR al CCL de mercado; lo habitual es ${fmtP(br.media)} ± ${fmtP(br.desvio, false)}. ${br.desalineada ? "<strong>Está desalineada.</strong>" : "Está dentro de su rango."}</p>${fx && fx.aviso ? `<p class="nota">Ojo: ${esc(fx.aviso)}.</p>` : ""}</section>` : (fx && fx.aviso ? `<section class="seccion"><h2>Local contra ADR</h2><p class="nota">Ojo: ${esc(fx.aviso)}.</p></section>` : "")}
   `;
   det.classList.add("abierto"); det.scrollTop = 0;
   document.getElementById("cerrar").onclick = cerrar;
@@ -253,7 +340,7 @@ function cerrar() { document.getElementById("detalle").classList.remove("abierto
 window.addEventListener("popstate", () => { if (!location.hash) document.getElementById("detalle").classList.remove("abierto"); });
 document.addEventListener("keydown", e => { if (e.key === "Escape") cerrar(); });
 
-cargar().then(d => { DATOS = d; cabecera(d); filtros(d); pizarra(d); })
+cargar().then(d => { DATOS = d; cabecera(d); filtros(d); pizarra(d); brechas(d); })
   .catch(e => {
     document.getElementById("cab-datos").textContent = "Sin datos";
     document.getElementById("pizarra").innerHTML = `<li class="vacio">${esc(e.message)}. El bot actualiza los datos cada día hábil a las 19:17; si es la primera vez, esperá a que corra.</li>`;

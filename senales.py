@@ -216,7 +216,9 @@ def _num(x):
     return None if np.isnan(x) or np.isinf(x) else round(x, 4)
 
 
-def main(carpeta: str, salida: str, log: str | None = None) -> None:
+def main(carpeta: str, salida: str, log: str | None = None, modo: str = "cierre",
+         fotos_path: str | None = None, foto_simulada: dict | None = None) -> None:
+    import arbitraje
     import seguimiento
 
     carpeta = Path(carpeta)
@@ -233,13 +235,39 @@ def main(carpeta: str, salida: str, log: str | None = None) -> None:
         except Exception as e:
             print(f"[aviso] {t}: {e}")
     ultima = max(p["fecha"] for p in papeles)
-    out = {"generado": ultima, "papeles": papeles, "fx": brechas(carpeta, adrs)}
-    if log:
+    ahora = pd.Timestamp.now(tz=arbitraje.TZ)
+    out = {"generado": ultima, "modo": modo, "actualizado": ahora.isoformat(timespec="minutes"),
+           "papeles": papeles, "fx": brechas(carpeta, adrs)}
+
+    # Brechas desalineadas
+    locales = {}
+    for adr, (loc, _, _) in UNIVERSO.items():
+        b = leer_byma(carpeta / f"{loc}_byma.csv")
+        if b is not None:
+            locales[adr] = b
+    diarias, escalas = arbitraje.brechas_diarias(locales, adrs, UNIVERSO)
+    fpath = Path(fotos_path) if fotos_path else None
+    fotos = arbitraje.cargar_fotos(fpath) if fpath else []
+    if modo == "provisorio":
+        foto = foto_simulada or arbitraje.tomar_foto(UNIVERSO, escalas, ahora)
+    else:
+        foto = arbitraje.foto_de_hoy(fotos, str(ahora.date()))
+    pares = arbitraje.evaluar_pares(foto, diarias, fotos, UNIVERSO) if not diarias.empty else []
+    if modo == "provisorio" and fpath and foto:
+        arbitraje.guardar_foto(fpath, fotos, foto)
+    out["arbitraje"] = {"momento": foto["momento"] if foto else None, "ccl": foto.get("ccl") if foto else None,
+                        "umbral_z": arbitraje.UMBRAL_Z, "costo": arbitraje.COSTO, "pares": pares}
+    print(f"Brechas: {sum(p['desalineada'] for p in pares)} desalineadas de {len(pares)}"
+          f" (foto {'de ' + foto['momento'] if foto else 'no disponible'})")
+
+    if log and modo == "cierre":   # la provisoria nunca entra en el seguimiento
         reg = seguimiento.agregar(seguimiento.cargar(Path(log)), papeles)
         Path(log).write_text(json.dumps(reg, ensure_ascii=False, indent=0))
         out["seguimiento"] = seguimiento.evaluar(reg, {t: d["Close"] for t, d in adrs.items()})
+    elif log:
+        out["seguimiento"] = seguimiento.evaluar(seguimiento.cargar(Path(log)), {t: d["Close"] for t, d in adrs.items()})
     Path(salida).write_text(json.dumps(out, ensure_ascii=False))
-    print(f"\nGuardado {salida} ({len(papeles)} papeles, datos al {ultima})")
+    print(f"\nGuardado {salida} ({len(papeles)} papeles, datos al {ultima}, modo {modo})")
 
 
 if __name__ == "__main__":
@@ -249,5 +277,7 @@ if __name__ == "__main__":
     ap.add_argument("carpeta")
     ap.add_argument("salida")
     ap.add_argument("--log", default=None, help="registro de seguimiento (json)")
+    ap.add_argument("--modo", choices=["cierre", "provisorio"], default="cierre")
+    ap.add_argument("--fotos", default=None, help="registro de fotos de brechas (json)")
     a = ap.parse_args()
-    main(a.carpeta, a.salida, a.log)
+    main(a.carpeta, a.salida, a.log, a.modo, a.fotos)
