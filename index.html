@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Señales BYMA</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Señales">
+<meta name="theme-color" content="#1e3a32">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --fondo:#eef1ee; --superficie:#f8faf8; --tinta:#14201c; --suave:#55645e; --linea:#cfd8d3;
+  --pizarra:#1e3a32; --sobre-pizarra:#e8eee9;
+  --comprar:#1f8a4c; --vender:#c23b2a; --mantener:#2c6e8f; --afuera:#7d8a84;
+  --suba:#1f8a4c; --baja:#c23b2a;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --fondo:#15231e; --superficie:#1b2d27; --tinta:#e6ece8; --suave:#9aaba3; --linea:#2c423a;
+    --pizarra:#0f1a16; --sobre-pizarra:#e6ece8;
+    --comprar:#4ac278; --vender:#ef6a55; --mantener:#5fa8cc; --afuera:#8d9b95;
+    --suba:#4ac278; --baja:#ef6a55;
+  }
+}
+:root[data-theme="dark"]{
+  --fondo:#15231e; --superficie:#1b2d27; --tinta:#e6ece8; --suave:#9aaba3; --linea:#2c423a;
+  --pizarra:#0f1a16; --sobre-pizarra:#e6ece8;
+  --comprar:#4ac278; --vender:#ef6a55; --mantener:#5fa8cc; --afuera:#8d9b95;
+  --suba:#4ac278; --baja:#ef6a55;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--fondo);color:var(--tinta);font-family:"Archivo",system-ui,sans-serif;
+  font-size:16px;line-height:1.45;font-variant-numeric:tabular-nums;-webkit-text-size-adjust:100%}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--mantener);outline-offset:2px}
+
+.cabecera{background:var(--pizarra);color:var(--sobre-pizarra);
+  padding:calc(env(safe-area-inset-top) + 20px) 16px 18px}
+.cabecera h1{margin:0;font-size:34px;line-height:1;font-weight:850;font-stretch:125%;letter-spacing:-.01em}
+.dato{display:flex;gap:18px;margin-top:10px;font-size:14px;opacity:.85;flex-wrap:wrap}
+.dato b{font-weight:650}
+
+.balance{padding:16px;border-bottom:1px solid var(--linea);display:grid;gap:6px}
+.balance p{margin:0;font-size:15px;color:var(--suave)}
+.balance strong{color:var(--tinta);font-weight:700}
+
+.filtros{display:flex;gap:6px;padding:12px 16px;overflow-x:auto;scrollbar-width:none;position:sticky;top:0;
+  background:var(--fondo);z-index:2;border-bottom:1px solid var(--linea)}
+.filtros::-webkit-scrollbar{display:none}
+.filtros button{border:1px solid var(--linea);background:transparent;border-radius:999px;padding:6px 14px;
+  font-size:14px;white-space:nowrap;cursor:pointer}
+.filtros button[aria-pressed="true"]{background:var(--tinta);color:var(--fondo);border-color:var(--tinta)}
+
+.pizarra{list-style:none;margin:0;padding:0}
+.fila{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:14px 16px;border-bottom:1px solid var(--linea);
+  cursor:pointer;background:transparent;width:100%;text-align:left;border-left:0;border-right:0;border-top:0}
+.fila:active{background:var(--superficie)}
+.tk{font-size:30px;line-height:1;font-weight:850;font-stretch:125%;letter-spacing:-.01em}
+.nombre{font-size:13px;color:var(--suave);grid-column:1}
+.accion{grid-column:2;grid-row:1;align-self:center;justify-self:end;font-weight:750;font-size:15px;padding:4px 12px;border-radius:6px;color:#fff}
+.a-COMPRAR{background:var(--comprar)} .a-VENDER{background:var(--vender)}
+.a-MANTENER{background:var(--mantener)} .a-AFUERA{background:transparent;color:var(--afuera);box-shadow:inset 0 0 0 1.5px var(--afuera)}
+.precio{grid-column:2;grid-row:2;justify-self:end;font-size:14px;color:var(--suave)}
+.precio .var{margin-left:8px;font-weight:650}
+.suba{color:var(--suba)} .baja{color:var(--baja)}
+.mini{grid-column:1 / -1;height:26px;width:100%;margin-top:6px}
+.vacio{padding:40px 16px;color:var(--suave)}
+
+/* Detalle */
+.detalle{position:fixed;inset:0;background:var(--fondo);z-index:10;overflow-y:auto;transform:translateY(100%);
+  transition:transform .28s ease;padding-bottom:calc(env(safe-area-inset-bottom) + 32px);visibility:hidden}
+.detalle.abierto{transform:none;visibility:visible}
+@media (prefers-reduced-motion: reduce){.detalle{transition:none}}
+.d-cab{background:var(--pizarra);color:var(--sobre-pizarra);padding:calc(env(safe-area-inset-top) + 12px) 16px 18px}
+.cerrar{background:none;border:0;color:var(--sobre-pizarra);font-size:15px;padding:6px 0;cursor:pointer;opacity:.85}
+.d-tk{font-size:52px;line-height:1;font-weight:900;font-stretch:125%;margin:10px 0 2px}
+.d-nombre{font-size:15px;opacity:.8}
+.d-accion{display:inline-block;margin-top:14px;font-size:22px;font-weight:800;padding:6px 16px;border-radius:8px;color:#fff}
+.d-accion.a-AFUERA{color:var(--sobre-pizarra);box-shadow:inset 0 0 0 2px currentColor}
+.seccion{padding:18px 16px;border-bottom:1px solid var(--linea)}
+.seccion h2{margin:0 0 10px;font-size:19px;font-weight:750;font-stretch:110%}
+.porque p{margin:0 0 8px;max-width:62ch}
+.grafico{width:100%;height:auto;display:block}
+.tabla{width:100%;border-collapse:collapse;font-size:15px}
+.tabla th,.tabla td{padding:7px 0;text-align:right;border-bottom:1px solid var(--linea)}
+.tabla th:first-child,.tabla td:first-child{text-align:left;font-weight:400;color:var(--suave)}
+.tabla thead th{font-size:13px;color:var(--suave);font-weight:600}
+.nota{font-size:14px;color:var(--suave);margin:10px 0 0;max-width:62ch}
+.ops{list-style:none;margin:0;padding:0}
+.ops li{display:grid;grid-template-columns:1fr auto;padding:8px 0;border-bottom:1px solid var(--linea);font-size:15px}
+.ops small{color:var(--suave);display:block;font-size:13px}
+.anios{display:flex;flex-wrap:wrap;gap:6px}
+.anios span{font-size:13px;border:1px solid var(--linea);border-radius:6px;padding:3px 8px}
+.anios b{font-weight:700;margin-right:4px}
+.pie{padding:20px 16px 40px;color:var(--suave);font-size:13px;max-width:62ch}
+</style>
+</head>
+<body>
+<header class="cabecera">
+  <h1>Señales</h1>
+  <div class="dato" id="cab-datos"><span>Cargando datos…</span></div>
+</header>
+<section class="balance" id="balance" aria-live="polite"></section>
+<nav class="filtros" id="filtros" aria-label="Filtrar por sugerencia"></nav>
+<ul class="pizarra" id="pizarra"></ul>
+<p class="pie">Señales generadas por reglas de análisis técnico probadas sobre datos pasados. Son un experimento para medir si aciertan, no una recomendación de inversión. Precios en dólares del ADR; la acción local cotiza al CCL contra él.</p>
+
+<div class="detalle" id="detalle" role="dialog" aria-modal="true" aria-labelledby="d-tk"></div>
+
+<script>
+const fmtN = (x, d = 2) => x == null ? "s/d" : x.toLocaleString("es-AR", {minimumFractionDigits: d, maximumFractionDigits: d});
+const fmtP = (x, signo = true) => x == null ? "s/d" : (signo && x > 0 ? "+" : "") + (x * 100).toLocaleString("es-AR", {minimumFractionDigits: 1, maximumFractionDigits: 1}) + "%";
+const fmtF = s => s ? s.split("-").reverse().join("/") : "";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const TEXTO = {COMPRAR: "Comprar", VENDER: "Vender", MANTENER: "Mantener", AFUERA: "Afuera"};
+const FAMILIA = {medias: "Cruce de medias + RSI", macd: "MACD con filtro", fibonacci: "Fibonacci (Murphy)", buy_and_hold: "Quedarse comprado"};
+const famDe = cfg => FAMILIA[cfg.split(" ")[0]] || cfg;
+let DATOS = null, filtro = "todas";
+
+async function cargar() {
+  if (window.DATOS_EMBEBIDOS) return window.DATOS_EMBEBIDOS;
+  const r = await fetch("senales.json?" + Date.now(), {cache: "no-store"});
+  if (!r.ok) throw new Error("No se pudo leer senales.json (" + r.status + ")");
+  return r.json();
+}
+
+function sparkline(serie, ancho, alto, color) {
+  if (!serie || serie.length < 2) return "";
+  const min = Math.min(...serie), max = Math.max(...serie), k = (max - min) || 1;
+  const pts = serie.map((v, i) => `${(i / (serie.length - 1) * ancho).toFixed(1)},${(alto - 2 - (v - min) / k * (alto - 4)).toFixed(1)}`).join(" ");
+  return `<svg class="mini" viewBox="0 0 ${ancho} ${alto}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function cabecera(d) {
+  const c = document.getElementById("cab-datos");
+  const fx = d.fx && d.fx.ccl ? `<span>CCL <b>${fmtN(d.fx.ccl)}</b></span>` : "";
+  c.innerHTML = `<span>Datos al <b>${esc(fmtF(d.generado))}</b></span>${fx}<span><b>${d.papeles.length}</b> papeles</span>`;
+
+  const s = d.seguimiento, b = document.getElementById("balance");
+  const gana = d.papeles.filter(p => p.historial.le_gana_a_bh).length;
+  let seg;
+  if (!s || !s.evaluadas) {
+    seg = `<p><strong>Seguimiento en curso.</strong> Arrancó el ${esc(fmtF(s && s.inicio))}; cada sugerencia se evalúa ${s ? s.horizonte : 20} ruedas después. ${s ? s.registradas : 0} registradas hasta hoy.</p>`;
+  } else {
+    seg = `<p><strong>Acertó ${fmtP(s.acierto, false)}</strong> de ${s.evaluadas} sugerencias evaluadas a ${s.horizonte} ruedas. Comprado rindió ${fmtP(s.ret_medio_comprado)} en promedio; afuera el papel hizo ${fmtP(s.ret_medio_afuera)}.</p>`;
+  }
+  b.innerHTML = seg + `<p>En el backtest, la sugerencia le ganó a quedarse comprado en <strong>${gana} de ${d.papeles.length}</strong> papeles.</p>`;
+}
+
+function filtros(d) {
+  const cuenta = a => d.papeles.filter(p => p.accion === a).length;
+  const ops = [["todas", "Todas", d.papeles.length], ["COMPRAR", "Comprar", cuenta("COMPRAR")], ["VENDER", "Vender", cuenta("VENDER")],
+               ["MANTENER", "Mantener", cuenta("MANTENER")], ["AFUERA", "Afuera", cuenta("AFUERA")]];
+  const nav = document.getElementById("filtros");
+  nav.innerHTML = ops.filter(o => o[0] === "todas" || o[2] > 0)
+    .map(o => `<button data-f="${o[0]}" aria-pressed="${filtro === o[0]}">${o[1]} ${o[2]}</button>`).join("");
+  nav.onclick = e => { const b = e.target.closest("button"); if (!b) return; filtro = b.dataset.f; filtros(d); pizarra(d); };
+}
+
+function pizarra(d) {
+  const orden = {COMPRAR: 0, VENDER: 1, MANTENER: 2, AFUERA: 3};
+  const lista = d.papeles.filter(p => filtro === "todas" || p.accion === filtro)
+    .sort((a, b) => orden[a.accion] - orden[b.accion] || a.ticker.localeCompare(b.ticker));
+  const ul = document.getElementById("pizarra");
+  if (!lista.length) { ul.innerHTML = `<li class="vacio">Ningún papel con esa sugerencia hoy.</li>`; return; }
+  const css = getComputedStyle(document.documentElement);
+  ul.innerHTML = lista.map(p => {
+    const v = p.var_dia, cls = v > 0 ? "suba" : v < 0 ? "baja" : "";
+    const color = css.getPropertyValue(p.var_mes >= 0 ? "--suba" : "--baja").trim();
+    return `<li><button class="fila" data-t="${esc(p.ticker)}" aria-label="${esc(p.ticker)}: ${TEXTO[p.accion]}">
+      <span class="tk">${esc(p.ticker)}</span>
+      <span class="accion a-${p.accion}">${TEXTO[p.accion]}</span>
+      <span class="nombre">${esc(p.nombre)}</span>
+      <span class="precio">USD ${fmtN(p.precio)}<span class="var ${cls}">${fmtP(v)}</span></span>
+      ${sparkline(p.serie.slice(-120), 300, 26, color)}
+    </button></li>`;
+  }).join("");
+  ul.onclick = e => { const b = e.target.closest(".fila"); if (b) abrir(b.dataset.t); };
+}
+
+function grafico(p) {
+  const s = p.serie, W = 360, H = 200, pad = 6;
+  let min = Math.min(...s), max = Math.max(...s);
+  const niv = p.fibonacci ? Object.entries(p.fibonacci.niveles).filter(([k]) => /ret (38|50|61)/.test(k)) : [];
+  niv.forEach(([, v]) => { min = Math.min(min, v); max = Math.max(max, v); });
+  const k = (max - min) || 1, y = v => (H - pad - (v - min) / k * (H - 2 * pad)).toFixed(1);
+  const pts = s.map((v, i) => `${(i / (s.length - 1) * W).toFixed(1)},${y(v)}`).join(" ");
+  let ultimaEtiqueta = -99;
+  const lineas = niv.map(([n, v]) => {
+    const yy = +y(v);
+    const linea = `<line x1="0" x2="${W}" y1="${yy}" y2="${yy}" stroke="var(--suave)" stroke-dasharray="3 4" stroke-width="1"/>`;
+    if (Math.abs(yy - ultimaEtiqueta) < 13) return linea;          // no superponer etiquetas
+    ultimaEtiqueta = yy;
+    return linea + `<text x="2" y="${yy - 3}" font-size="11" fill="var(--suave)">${esc(n.replace("ret ", "Fibonacci ").replace(".", ","))}: ${fmtN(v)}</text>`;
+  }).join("");
+  return `<svg class="grafico" viewBox="0 0 ${W} ${H}" role="img" aria-label="Precio del último año en dólares">${lineas}
+    <polyline points="${pts}" fill="none" stroke="var(--tinta)" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+}
+
+function fila(nombre, a, b, pct = true, signo = true) {
+  const f = x => pct ? fmtP(x, signo) : fmtN(x);
+  return `<tr><th scope="row">${nombre}</th><td>${f(a)}</td><td>${f(b)}</td></tr>`;
+}
+
+function abrir(t) {
+  const p = DATOS.papeles.find(x => x.ticker === t); if (!p) return;
+  const h = p.historial, su = h.sugerencia, bh = h.buy_and_hold;
+  const fx = DATOS.fx && DATOS.fx.pares && DATOS.fx.pares[p.ticker];
+  const segP = DATOS.seguimiento && DATOS.seguimiento.por_papel && DATOS.seguimiento.por_papel[p.ticker];
+  const ops = p.ultimas_operaciones.map(o => `<li><span>Compra ${esc(o.compra || "—")} a ${fmtN(o.precio_compra)}
+      <small>${o.venta ? `Venta ${esc(o.venta)} a ${fmtN(o.precio_venta)}` : "Abierta"}</small></span>
+      <span class="${o.resultado > 0 ? "suba" : "baja"}">${fmtP(o.resultado)}</span></li>`).join("");
+  const anios = Object.entries(p.elecciones).map(([a, c]) => `<span><b>${a}</b>${esc(famDe(c))}</span>`).join("");
+  const det = document.getElementById("detalle");
+  det.innerHTML = `
+    <div class="d-cab">
+      <button class="cerrar" id="cerrar">‹ Volver</button>
+      <div class="d-tk" id="d-tk">${esc(p.ticker)}</div>
+      <div class="d-nombre">${esc(p.nombre)}, local ${esc(p.local)}. USD ${fmtN(p.precio)} al ${esc(fmtF(p.fecha))}</div>
+      <span class="d-accion a-${p.accion}">${TEXTO[p.accion]}</span>
+    </div>
+    <section class="seccion porque"><h2>Por qué</h2>${p.explicacion.map(x => `<p>${esc(x)}</p>`).join("")}
+      <p class="nota">Estrategia de este año: ${esc(famDe(p.estrategia))} (${esc(p.estrategia)}).</p></section>
+    <section class="seccion"><h2>Último año</h2>${grafico(p)}</section>
+    <section class="seccion"><h2>Cómo le fue desde ${esc(h.desde.slice(0, 4))}</h2>
+      <table class="tabla"><thead><tr><th></th><th>Sugerencia</th><th>Quedarse comprado</th></tr></thead><tbody>
+        ${fila("Rinde por año", su.cagr, bh.cagr)}
+        ${fila("Peor caída", su.max_drawdown, bh.max_drawdown)}
+        ${fila("Sharpe", su.sharpe, bh.sharpe, false)}
+      </tbody></table>
+      <p class="nota">${h.le_gana_a_bh ? "Le ganó a quedarse comprado en relación riesgo/retorno." : "No le ganó a quedarse comprado: tomá la sugerencia con esa vara."}
+        ${h.operaciones} operaciones cerradas, ${fmtP(h.acierto, false)} con ganancia. Estuvo comprada el ${fmtP(su.exposicion, false)} del tiempo.
+        Cada año la estrategia se eligió mirando solo los años anteriores.</p>
+      ${segP ? `<p class="nota">Seguimiento real: acertó ${fmtP(segP.acierto, false)} de ${segP.evaluadas} sugerencias evaluadas.</p>` : ""}
+    </section>
+    <section class="seccion"><h2>Últimas operaciones</h2><ul class="ops">${ops || "<li>Sin operaciones todavía.</li>"}</ul></section>
+    <section class="seccion"><h2>Estrategia elegida cada año</h2><div class="anios">${anios}</div></section>
+    ${fx ? `<section class="seccion"><h2>Local contra ADR</h2><p>${fx.brecha > 0 ? "La local está" : "La local está"} ${fmtP(Math.abs(fx.brecha), false)} ${fx.brecha > 0 ? "más cara" : "más barata"} que el ADR al CCL de mercado.</p>${fx.aviso ? `<p class="nota">Ojo: ${esc(fx.aviso)}.</p>` : ""}</section>` : ""}
+  `;
+  det.classList.add("abierto"); det.scrollTop = 0;
+  document.getElementById("cerrar").onclick = cerrar;
+  document.getElementById("cerrar").focus();
+  history.pushState({t}, "", "#" + t);
+}
+function cerrar() { document.getElementById("detalle").classList.remove("abierto"); if (location.hash) history.back(); }
+window.addEventListener("popstate", () => { if (!location.hash) document.getElementById("detalle").classList.remove("abierto"); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") cerrar(); });
+
+cargar().then(d => { DATOS = d; cabecera(d); filtros(d); pizarra(d); })
+  .catch(e => {
+    document.getElementById("cab-datos").textContent = "Sin datos";
+    document.getElementById("pizarra").innerHTML = `<li class="vacio">${esc(e.message)}. El bot actualiza los datos cada día hábil a las 19:17; si es la primera vez, esperá a que corra.</li>`;
+  });
+</script>
+</body>
+</html>

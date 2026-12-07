@@ -1,0 +1,163 @@
+"""Chequeos del motor. Correr: python tests.py"""
+import numpy as np
+import pandas as pd
+
+from backtest import correr, metricas
+from strategies import ESTRATEGIAS
+
+
+def serie_simulada(n=1500, seed=0, drift=0.0004, vol=0.025):
+    rng = np.random.default_rng(seed)
+    ret = rng.normal(drift, vol, n)
+    close = 100 * np.cumprod(1 + ret)
+    idx = pd.bdate_range("2018-01-01", periods=n)
+    rango = np.abs(rng.normal(0, vol / 2, n))
+    return pd.DataFrame({"Open": close, "High": close * (1 + rango), "Low": close * (1 - rango),
+                         "Close": close, "Volume": 1}, index=idx)
+
+
+def test_pivote_se_confirma_con_retraso():
+    from fibonacci import pivotes
+    df = serie_simulada(n=300)
+    p = pivotes(df, k=5)
+    lag = [df.index.get_loc(c) - df.index.get_loc(f) for c, f in zip(p.index, p.fecha_pivote)]
+    assert len(p) > 0 and all(x == 5 for x in lag)
+
+
+def test_formato_byma():
+    """Tres ruedas reales de GGAL 24HS (ene-2026) tal como las devuelve BYMA Data."""
+    from data import _udf_a_df
+    j = {"t": [1767322800, 1767582000, 1767668400],
+         "o": [7937.359, 8063.195, 8324.547], "h": [8116.433, 8324.547, 8440.703],
+         "l": [7801.843, 7985.757, 8179.351], "c": [8082.554, 8242.269, 8198.711],
+         "v": [1302821, 2184557, 2227483]}
+    df = _udf_a_df(j)
+    assert [d.strftime("%Y-%m-%d") for d in df.index] == ["2026-01-02", "2026-01-05", "2026-01-06"]
+    assert df["Close"].iloc[0] == 8082.554
+
+
+def test_conversion_a_dolares_por_ccl():
+    """Si el local está perfectamente arbitrado, local/CCL = ADR/ratio, y el CCL no 'contamina' la señal."""
+    from data import a_dolares, brecha_vs_mercado, ccl_mercado
+    adr = serie_simulada(n=400, seed=1)
+    rng = np.random.default_rng(2)
+    tc = pd.Series(1000 * np.cumprod(1 + rng.normal(0.002, 0.01, 400)), index=adr.index)
+    local = adr.copy()
+    local[["Open", "High", "Low", "Close"]] = adr[["Open", "High", "Low", "Close"]].mul(tc / 10, axis=0)
+    pares = ccl_mercado({"GGAL": local}, {"GGAL": adr})
+    assert np.allclose(pares["CCL"], tc)
+    usd = a_dolares(local, pares["CCL"])
+    assert np.allclose(usd["Close"], adr["Close"] / 10)
+    assert np.allclose(brecha_vs_mercado(pares)["GGAL"], 0)
+
+
+def test_feriado_en_eeuu_usa_ccl_anterior():
+    from data import a_dolares
+    local = serie_simulada(n=5)
+    ccl = pd.Series([1000.0, 1010.0, np.nan, 1020.0, 1030.0], index=local.index).dropna()
+    usd = a_dolares(local, ccl)
+    assert np.isclose(usd["Close"].iloc[2], local["Close"].iloc[2] / 1010.0)
+
+
+def test_historia_larga_empalma_adr_y_byma():
+    from data import ccl_mercado, serie_usd_larga
+    adr = serie_simulada(n=600, seed=4)
+    tc = pd.Series(np.linspace(1000, 1500, 600), index=adr.index)
+    local = adr.copy()
+    local[["Open", "High", "Low", "Close"]] = adr[["Open", "High", "Low", "Close"]].mul(tc / 10, axis=0)
+    local = local.iloc[-100:]                       # BYMA: solo los últimos 100 días
+    ccl = ccl_mercado({"GGAL": local}, {"GGAL": adr})["CCL"]
+    s = serie_usd_larga(local, adr, 10, ccl)
+    assert len(s) == 600 and s.index.is_unique
+    assert np.allclose(s["Close"], adr["Close"] / 10)
+
+
+def test_detecta_precio_en_otra_escala():
+    from data import corregir_escalas
+    tc = pd.Series(1500.0, index=serie_simulada(n=50).index)
+    adrs, locales = {}, {}
+    for i, t in enumerate(["GGAL", "BMA", "YPFD", "PAMP"]):
+        adrs[t] = serie_simulada(n=50, seed=i)
+        r = {"GGAL": 10, "BMA": 10, "YPFD": 1, "PAMP": 25}[t]
+        loc = adrs[t].copy()
+        loc[["Open", "High", "Low", "Close"]] = adrs[t][["Open", "High", "Low", "Close"]].mul(tc / r, axis=0)
+        locales[t] = loc
+    locales["YPFD"][["Open", "High", "Low", "Close"]] /= 10       # como viene de BYMA
+    f = corregir_escalas(locales, adrs)
+    assert f == {"YPFD": 10}
+    assert np.allclose(locales["YPFD"]["Close"], adrs["YPFD"]["Close"] * 1500)
+
+
+def test_walk_forward_no_mira_el_futuro():
+    """Cambiar los precios de 2023 en adelante no puede cambiar lo elegido para 2021-2023."""
+    from walkforward import walk_forward
+    df = serie_simulada(n=1500, seed=5)            # 2018 a ~2023
+    alterado = df.copy()
+    alterado.loc[alterado.index >= "2023-01-01", ["Open", "High", "Low", "Close"]] *= 0.5
+    a = walk_forward("X", df).elecciones
+    b = walk_forward("X", alterado).elecciones
+    assert a.loc[2021:2023].equals(b.loc[2021:2023])
+
+
+def test_seguimiento_evalua_aciertos():
+    import seguimiento
+    s = pd.Series(np.arange(100, 150, dtype=float), index=pd.bdate_range("2026-01-01", periods=50))
+    papeles = [{"fecha": "2026-01-01", "ticker": "X", "accion": "COMPRAR", "precio": 100.0, "estrategia": "e"},
+               {"fecha": "2026-01-01", "ticker": "Y", "accion": "AFUERA", "precio": 100.0, "estrategia": "e"}]
+    reg = seguimiento.agregar([], papeles)
+    reg = seguimiento.agregar(reg, papeles)        # repetir no duplica
+    assert len(reg) == 2
+    ev = seguimiento.evaluar(reg, {"X": s, "Y": s})
+    assert ev["evaluadas"] == 2 and ev["acierto"] == 0.5   # X acierta (subió), Y no (estaba afuera y subió)
+    assert ev["por_papel"]["X"]["acierto"] == 1.0
+
+
+def test_sin_mirar_el_futuro():
+    """Cambiar los precios futuros no puede cambiar la señal de hoy."""
+    df = serie_simulada()
+    corte = 1000
+    alterado = df.copy()
+    alterado.iloc[corte + 1:, :4] *= 3.0
+    for nombre, fn in ESTRATEGIAS.items():
+        a, b = fn(df).iloc[: corte + 1], fn(alterado).iloc[: corte + 1]
+        assert a.equals(b), f"{nombre} mira el futuro"
+
+
+def test_ejecucion_al_dia_siguiente():
+    df = serie_simulada(n=10)
+    pos = pd.Series(0.0, index=df.index)
+    pos.iloc[3] = 1.0                       # señal al cierre del día 3
+    res = correr(df, pos, costo_bps=0)
+    assert res["posicion"].iloc[3] == 0 and res["posicion"].iloc[4] == 1
+    assert np.isclose(res["ret_estrategia"].iloc[4], res["ret_activo"].iloc[4])
+
+
+def test_buy_and_hold_sin_costos_iguala_al_activo():
+    df = serie_simulada()
+    res = correr(df, ESTRATEGIAS["buy_and_hold"](df), costo_bps=0)
+    # señal al cierre del día 0, entra para el retorno del día 1: replica el activo desde el cierre 0
+    assert np.isclose(res["equity"].iloc[-1] - 1, df["Close"].iloc[-1] / df["Close"].iloc[0] - 1)
+
+
+def test_costos_se_cobran_en_cada_cambio():
+    df = serie_simulada(n=20)
+    pos = pd.Series([0, 1, 1, 0, 1] + [0] * 15, index=df.index, dtype=float)
+    res = correr(df, pos, costo_bps=100)
+    assert np.isclose(res["costo"].sum(), 4 * 0.01)   # entra, sale, entra, sale
+
+
+def test_azar_no_tiene_ventaja():
+    """En una caminata aleatoria sin tendencia, ninguna estrategia debería ganar de forma consistente."""
+    sharpes = []
+    for s in range(30):
+        df = serie_simulada(seed=s, drift=0.0)
+        res = correr(df, ESTRATEGIAS["cruce_medias_rsi"](df), costo_bps=30)
+        sharpes.append(metricas(res)["sharpe"])
+    assert np.mean(sharpes) < 0.3, np.mean(sharpes)
+
+
+if __name__ == "__main__":
+    for nombre, fn in list(globals().items()):
+        if nombre.startswith("test_"):
+            fn()
+            print("OK", nombre)

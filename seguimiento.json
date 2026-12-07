@@ -1,0 +1,93 @@
+[
+{
+"fecha": "2026-12-07",
+"ticker": "BBAR",
+"accion": "AFUERA",
+"precio": 8.605,
+"estrategia": "medias 10/200 rsi<70"
+},
+{
+"fecha": "2026-12-07",
+"ticker": "BMA",
+"accion": "AFUERA",
+"precio": 52.06,
+"estrategia": "medias 50/200 rsi<70"
+},
+{
+"fecha": "2026-12-07",
+"ticker": "CEPU",
+"accion": "MANTENER",
+"precio": 10.45,
+"estrategia": "buy_and_hold"
+},
+{
+"fecha": "2026-12-07",
+"ticker": "CRESY",
+"accion": "MANTENER",
+"precio": 8.39,
+"estrategia": "buy_and_hold"
+},
+{
+"fecha": "2026-12-07",
+"ticker": "EDN",
+"accion": "AFUERA",
+"precio": 12.41,
+"estrategia": "medias 10/100 rsi<80"
+},
+{
+"fecha": "2026-12-07",
+"ticker": "GGAL",
+"accion": "AFUERA",
+"precio": 27.11,
+"estrategia": "medias 20/100 rsi<80"
+},
+{
+"fecha": "2026-12-07",
+"ticker": "IRS",
+"accion": "AFUERA",
+"precio": 11.225,
+"estrategia": "medias 10/200 rsi<80"
+},
+{
+"fecha": "2026-12-07",
+"ticker": "LOMA",
+"accion": "MANTENER",
+"precio": 9.64,
+"estrategia": "buy_and_hold"
+},
+{
+"fecha": "2026-12-07",
+"ticker": "PAM",
+"accion": "AFUERA",
+"precio": 60.98,
+"estrategia": "medias 50/200 rsi<80"
+},
+{
+"fecha": "2026-12-07",
+"ticker": "SUPV",
+"accion": "AFUERA",
+"precio": 4.9,
+"estrategia": "medias 20/200 rsi<70"
+},
+{
+"fecha": "2026-12-07",
+"ticker": "TEO",
+"accion": "AFUERA",
+"precio": 10.24,
+"estrategia": "medias 50/200 rsi<80"
+},
+{
+"fecha": "2026-12-07",
+"ticker": "TGS",
+"accion": "AFUERA",
+"precio": 20.69,
+"estrategia": "medias 50/200 rsi<70"
+},
+{
+"fecha": "2026-12-07",
+"ticker": "YPF",
+"accion": "MANTENER",
+"precio": 33.0,
+"estrategia": "buy_and_hold"
+}
+]
