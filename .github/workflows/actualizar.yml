@@ -1,0 +1,38 @@
+name: Actualizar señales
+
+on:
+  schedule:
+    - cron: "17 22 * * 1-5"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Desempaquetar (solo la primera vez)
+        run: |
+          if [ -f bot-senales-github.zip ]; then
+            unzip -o bot-senales-github.zip
+            git rm -q bot-senales-github.zip
+          fi
+          git rm -rq github 2>/dev/null || true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python tests.py
+      - run: python descargar.py /tmp/datos
+      - run: python senales.py /tmp/datos senales.json --log seguimiento.json
+      - run: |
+          git config user.name "bot-senales"
+          git config user.email "bot-senales@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "Señales $(date -u +%F)"
+          git push
