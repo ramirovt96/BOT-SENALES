@@ -59,3 +59,11 @@ costos incluidos. Si solo funciona dentro de muestra, está sobreajustada.
 2. Spreads: CCL implícito y arbitraje ADR vs local (z-score).
 3. Modelo de machine learning con validación walk-forward.
 4. Señal diaria automática (aviso cuando cambia la posición).
+
+## Agregados (diciembre 2026)
+
+- `correr.py` — corre todo; es lo único que llama la automatización de GitHub.
+- `rotacion.py` — top 3 por fuerza relativa, solo con riesgo país bajando (reglas fijas).
+- `cartera.py` — cartera virtual de USD 10.000: señales, rotación y los 13 quietos.
+- `avisos.py` — avisos por Telegram (secretos TELEGRAM_TOKEN y TELEGRAM_CHAT).
+- El seguimiento compara el acierto contra "siempre comprado" y una moneda.

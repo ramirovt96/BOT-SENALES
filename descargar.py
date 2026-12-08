@@ -49,6 +49,32 @@ def main(destino: str) -> None:
             pd.concat(partes).drop_duplicates("t").to_csv(d / f"{loc}_byma.csv", index=False)
         print(loc, sum(len(p) for p in partes))
 
+    bajar_riesgo(d / "riesgo_pais.csv")
+
+
+RIESGO_URL = "https://api.argentinadatos.com/v1/finanzas/indices/riesgo-pais"
+RIESGO_RESPALDO = Path("riesgo_pais.csv")   # copia guardada en el repo
+
+
+def bajar_riesgo(destino: Path) -> None:
+    """Riesgo país diario (argentinadatos.com). Si falla, usa la última copia del repo."""
+    for intento in range(3):
+        try:
+            j = requests.get(RIESGO_URL, timeout=60, headers={"User-Agent": "Mozilla/5.0"}).json()
+            df = pd.DataFrame(j)[["fecha", "valor"]].dropna().sort_values("fecha")
+            if len(df) < 100:
+                raise RuntimeError(f"solo {len(df)} datos")
+            df.to_csv(destino, index=False)
+            df.to_csv(RIESGO_RESPALDO, index=False)
+            print("riesgo país", len(df), "hasta", df["fecha"].iloc[-1])
+            return
+        except Exception as e:
+            print(f"[aviso] riesgo país intento {intento + 1}: {e}")
+            time.sleep(5)
+    if RIESGO_RESPALDO.exists():
+        destino.write_bytes(RIESGO_RESPALDO.read_bytes())
+        print("[aviso] riesgo país: se usa la copia guardada")
+
 
 if __name__ == "__main__":
     main(sys.argv[1])

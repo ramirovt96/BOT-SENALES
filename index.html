@@ -100,8 +100,23 @@ button{font:inherit;color:inherit}
 .anios span{font-size:13px;border:1px solid var(--linea);border-radius:6px;padding:3px 8px}
 .anios b{font-weight:700;margin-right:4px}
 .pie{padding:20px 16px 40px;color:var(--suave);font-size:13px;max-width:62ch}
-.vistas{display:grid;grid-template-columns:1fr 1fr;margin:14px 16px 0;border:1.5px solid var(--sobre-pizarra);border-radius:8px;overflow:hidden}
-.vistas button{background:transparent;border:0;color:var(--sobre-pizarra);padding:8px 0;font-weight:650;cursor:pointer}
+.vistas{display:grid;grid-template-columns:repeat(4,1fr);margin:14px 0 0;border:1.5px solid var(--sobre-pizarra);border-radius:8px;overflow:hidden}
+.vistas button{background:transparent;border:0;color:var(--sobre-pizarra);padding:8px 0;font-weight:650;font-size:14px;cursor:pointer}
+.vistas button + button{border-left:1px solid color-mix(in srgb, var(--sobre-pizarra) 35%, transparent)}
+.estado{padding:18px 16px;border-bottom:1px solid var(--linea)}
+.estado .grande{font-size:26px;line-height:1.15;font-weight:850;font-stretch:115%;margin:0 0 6px}
+.estado p{margin:0 0 8px;color:var(--suave);max-width:62ch}
+.estado p.grande{color:var(--tinta)}
+.picks{list-style:none;margin:0;padding:0}
+.picks li{display:grid;grid-template-columns:1fr auto;padding:12px 16px;border-bottom:1px solid var(--linea);align-items:baseline}
+.picks .tk{font-size:26px}
+.picks small{grid-column:1;color:var(--suave);font-size:13px}
+.picks .m{grid-column:2;grid-row:1 / span 2;align-self:center;font-weight:700}
+.ranking td.si{font-weight:750;color:var(--tinta)}
+.ranking td:first-child{color:var(--tinta)}
+.leyenda{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--suave);margin:8px 0 0}
+.leyenda i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.tabla td.elegida,.tabla th.elegida{font-weight:750;color:var(--tinta)}
 .vistas button[aria-selected="true"]{background:var(--sobre-pizarra);color:var(--pizarra)}
 .cabecera{padding-bottom:16px}
 .provisoria{display:inline-block;margin-top:10px;font-size:13px;font-weight:650;padding:3px 10px;border-radius:6px;background:#e8b04a;color:#1d1a10}
@@ -131,7 +146,9 @@ button{font:inherit;color:inherit}
   <div id="cab-modo"></div>
   <div class="vistas" role="tablist" aria-label="Vista">
     <button role="tab" id="tab-senales" aria-selected="true">Señales</button>
+    <button role="tab" id="tab-rotacion" aria-selected="false">Rotación</button>
     <button role="tab" id="tab-brechas" aria-selected="false">Brechas</button>
+    <button role="tab" id="tab-cartera" aria-selected="false">Cartera</button>
   </div>
 </header>
 <div id="vista-senales">
@@ -143,6 +160,8 @@ button{font:inherit;color:inherit}
   <section class="brechas-intro" id="brechas-intro"></section>
   <div id="brechas"></div>
 </div>
+<div id="vista-rotacion" hidden></div>
+<div id="vista-cartera" hidden></div>
 <p class="pie">Señales generadas por reglas de análisis técnico probadas sobre datos pasados. Son un experimento para medir si aciertan, no una recomendación de inversión. Precios en dólares del ADR; la acción local cotiza al CCL contra él.</p>
 
 <div class="detalle" id="detalle" role="dialog" aria-modal="true" aria-labelledby="d-tk"></div>
@@ -195,6 +214,14 @@ function cabecera(d) {
     seg = `<p><strong>Seguimiento en curso.</strong> Arrancó el ${esc(fmtF(s.inicio))}; cada sugerencia se evalúa ${s.horizonte} ruedas después. ${s.registradas} registradas hasta hoy.</p>`;
   } else {
     seg = `<p><strong>Acertó ${fmtP(s.acierto, false)}</strong> de ${s.evaluadas} sugerencias evaluadas a ${s.horizonte} ruedas. Comprado rindió ${fmtP(s.ret_medio_comprado)} en promedio; afuera el papel hizo ${fmtP(s.ret_medio_afuera)}.</p>`;
+    const r = s.referencias;
+    if (r) {
+      const leGanaSC = s.acierto > r.siempre_comprado, leGanaAzar = s.acierto > r.moneda + r.margen_moneda;
+      const veredicto = leGanaSC && leGanaAzar ? "Por ahora les gana a las dos referencias."
+        : leGanaSC ? "Le gana a quedarse comprado, pero todavía está dentro de lo que podría dar el azar."
+        : "Por ahora no le gana a quedarse comprado: todavía no aporta.";
+      seg += `<p>Sobre las mismas sugerencias, quedarse siempre comprado habría acertado ${fmtP(r.siempre_comprado, false)}, y una moneda, 50% (con ${fmtP(r.margen_moneda, false)} de margen por azar). <strong>${veredicto}</strong></p>`;
+    }
   }
   b.innerHTML = seg + `<p>En el backtest, la sugerencia le ganó a quedarse comprado en <strong>${gana} de ${d.papeles.length}</strong> papeles.</p>`;
 }
@@ -260,14 +287,106 @@ function brechas(d) {
   }).join("");
 }
 
+const VISTAS = ["senales", "rotacion", "brechas", "cartera"];
 function vista(cual) {
-  document.getElementById("vista-senales").hidden = cual !== "senales";
-  document.getElementById("vista-brechas").hidden = cual !== "brechas";
-  document.getElementById("tab-senales").setAttribute("aria-selected", cual === "senales");
-  document.getElementById("tab-brechas").setAttribute("aria-selected", cual === "brechas");
+  VISTAS.forEach(v => {
+    document.getElementById("vista-" + v).hidden = v !== cual;
+    document.getElementById("tab-" + v).setAttribute("aria-selected", v === cual);
+  });
+  try { localStorage.setItem("vista", cual); } catch (e) {}
+  window.scrollTo(0, 0);
 }
-document.getElementById("tab-senales").onclick = () => vista("senales");
-document.getElementById("tab-brechas").onclick = () => vista("brechas");
+VISTAS.forEach(v => document.getElementById("tab-" + v).onclick = () => vista(v));
+
+// Gráfico de varias líneas con el nombre y el valor final al lado de cada una
+function lineas(series, {alto = 190, base = null, formato = v => fmtN(v, 0)} = {}) {
+  const W = 360, H = alto, padR = 122, padY = 8;
+  const todos = series.flatMap(s => s.valores.filter(v => v != null));
+  if (!todos.length) return "";
+  let min = Math.min(...todos), max = Math.max(...todos);
+  if (base != null) { min = Math.min(min, base); max = Math.max(max, base); }
+  const k = (max - min) || 1, n = Math.max(...series.map(s => s.valores.length));
+  const x = i => (i / Math.max(1, n - 1) * (W - padR)).toFixed(1);
+  const y = v => (H - padY - (v - min) / k * (H - 2 * padY)).toFixed(1);
+  let ref = base != null ? `<line x1="0" x2="${W - padR}" y1="${y(base)}" y2="${y(base)}" stroke="var(--linea)" stroke-dasharray="3 4"/>` : "";
+  const ultimos = [];
+  const trazos = series.map(s => {
+    const pts = s.valores.map((v, i) => v == null ? null : `${x(i)},${y(v)}`).filter(Boolean).join(" ");
+    const ult = [...s.valores].reverse().find(v => v != null);
+    ultimos.push({y: +y(ult), texto: `${s.nombre} ${formato(ult)}`, color: s.color});
+    return `<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="${s.grosor || 1.8}" stroke-linejoin="round"/>`;
+  }).join("");
+  ultimos.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ultimos.length; i++) if (ultimos[i].y - ultimos[i - 1].y < 14) ultimos[i].y = ultimos[i - 1].y + 14;
+  const etiquetas = ultimos.map(u => `<text x="${W - padR + 6}" y="${Math.min(H - 2, u.y + 4)}" font-size="11.5" font-weight="650" fill="${u.color}">${esc(u.texto)}</text>`).join("");
+  return `<svg class="grafico" viewBox="0 0 ${W} ${H}" role="img">${ref}${trazos}${etiquetas}</svg>`;
+}
+
+function rotacion(d) {
+  const r = d.rotacion, el = document.getElementById("vista-rotacion");
+  if (!r) { el.innerHTML = `<p class="vacio">La rotación aparece con la próxima corrida del bot.</p>`; return; }
+  if (r.error) { el.innerHTML = `<p class="vacio">${esc(r.error)}</p>`; return; }
+  const dec = r.decision || {};
+  const titulo = r.cartera.length ? `Comprada en ${r.cartera.map(c => esc(c.ticker)).join(", ")}` : "En efectivo";
+  const cambios = r.es_rebalanceo && (r.entran.length || r.salen.length)
+    ? `<p><strong>Cambios de hoy:</strong> ${r.entran.length ? "entran " + r.entran.map(esc).join(", ") : ""}${r.entran.length && r.salen.length ? "; " : ""}${r.salen.length ? "salen " + r.salen.map(esc).join(", ") : ""}.</p>` : "";
+  const picks = r.cartera.map(c => `<li><span class="tk">${esc(c.ticker)}</span><small>${esc(c.nombre)}, ${fmtP(c.peso, false)} de la cartera</small><span class="m ${c.momentum > 0 ? "suba" : "baja"}">${fmtP(c.momentum)}</span></li>`).join("");
+  const ranking = r.ranking.map((x, i) => `<tr><td${x.en_cartera ? ' class="si"' : ""}>${i + 1}. ${esc(x.ticker)}${x.en_cartera ? " (en cartera)" : ""}</td><td class="${x.momentum > 0 ? "suba" : "baja"}">${fmtP(x.momentum)}</td></tr>`).join("");
+  const bt = r.backtest || {}, e = bt.estrategia || {}, q = bt.partes_iguales || {};
+  const rob = (r.robustez || []).map(x => `<tr><td${x.elegida ? ' class="elegida"' : ""}>${x.lookback === 63 ? "3 meses" : x.lookback === 126 ? "6 meses" : "12 meses"}, ${x.filtro ? "con filtro" : "sin filtro"}${x.elegida ? " (la regla)" : ""}</td><td${x.elegida ? ' class="elegida"' : ""}>${fmtP(x.cagr)}</td><td${x.elegida ? ' class="elegida"' : ""}>${fmtN(x.sharpe)}</td></tr>`).join("");
+  const css = getComputedStyle(document.documentElement), col = v => css.getPropertyValue(v).trim();
+  el.innerHTML = `
+    <section class="estado">
+      <p class="grande">${titulo}</p>
+      <p>Cartera definida ${dec.fecha ? "el " + esc(fmtF(dec.fecha)) : ""}; se revisa al cierre del último día hábil de cada semana.</p>
+      ${cambios}
+    </section>
+    <section class="seccion porque"><h2>Por qué</h2>${r.explicacion.map(x => `<p>${esc(x)}</p>`).join("")}</section>
+    ${picks ? `<ul class="picks">${picks}</ul>` : ""}
+    <section class="seccion"><h2>Riesgo país</h2>
+      ${lineas([{nombre: "Hoy", valores: r.riesgo_serie, color: col("--tinta")}, {nombre: "Media 50", valores: r.riesgo_media_serie.map(v => v || null), color: col("--afuera"), grosor: 1.4}], {alto: 150})}
+      <p class="nota">Últimas 120 ruedas, en puntos básicos. Se invierte solo si la línea del riesgo país está debajo de su media de 50 ruedas.</p></section>
+    <section class="seccion"><h2>Si la revisión fuera hoy</h2>
+      <table class="tabla ranking"><thead><tr><th>Papel</th><th>Suba 6 meses (sin el último)</th></tr></thead><tbody>${ranking}</tbody></table>
+      <p class="nota">Solo informativo: la cartera cambia en la revisión semanal, no todos los días.</p></section>
+    <section class="seccion"><h2>Cómo le habría ido desde ${esc((bt.desde || "").slice(0, 4))}</h2>
+      ${lineas([{nombre: "Rotación", valores: (bt.curva || []).map(p => p[1]), color: col("--mantener")}, {nombre: "Quietos", valores: (bt.curva || []).map(p => p[2]), color: col("--afuera")}], {base: 10000, formato: v => "$" + fmtN(v / 1000, 0) + "k"})}
+      <table class="tabla"><thead><tr><th></th><th>Rotación</th><th>Los 13 quietos</th></tr></thead><tbody>
+        ${fila("Rinde por año", e.cagr, q.cagr)}${fila("Peor caída", e.max_drawdown, q.max_drawdown)}${fila("Sharpe", e.sharpe, q.sharpe, false)}
+      </tbody></table>
+      <p class="nota">USD 10.000 iniciales. Estuvo invertida el ${fmtP(bt.exposicion, false)} del tiempo. Las reglas se fijaron antes de mirar este resultado, y el riesgo país de cada día se usa recién al día siguiente.</p></section>
+    <section class="seccion"><h2>¿Depende de un parámetro?</h2>
+      <table class="tabla"><thead><tr><th>Ventana de suba</th><th>Rinde por año</th><th>Sharpe</th></tr></thead><tbody>${rob}</tbody></table>
+      <p class="nota">Si solo funciona con una combinación puntual, probablemente sea suerte. Ojo con un sesgo que no se puede sacar: el universo son los 13 ADRs que cotizan hoy, y los que desaparecieron no están.</p></section>`;
+}
+
+function carteraVista(d) {
+  const c = d.cartera, el = document.getElementById("vista-cartera");
+  if (!c) { el.innerHTML = `<p class="vacio">La cartera virtual aparece con la próxima corrida del bot.</p>`; return; }
+  const css = getComputedStyle(document.documentElement), col = v => css.getPropertyValue(v).trim();
+  const r = c.real || {}, f = r.finales || {};
+  const dolar = v => "$" + fmtN(v, 0);
+  const real = !r.inicio ? `<p>Arranca con la primera señal definitiva.</p>`
+    : r.ruedas < 2 ? `<p>Arrancó el ${esc(fmtF(r.inicio))} con USD 10.000 cada una. Todavía no hay ruedas suficientes para el gráfico: se suma un punto con cada cierre.</p>`
+    : lineas([{nombre: "Señales", valores: r.senales, color: col("--tinta")}, ...(r.rotacion ? [{nombre: "Rotación", valores: r.rotacion, color: col("--mantener")}] : []), {nombre: "Quietos", valores: r.quietos, color: col("--afuera")}], {base: 10000, formato: dolar});
+  const fila3 = (n, v) => v == null ? "" : `<tr><th scope="row">${n}</th><td>${dolar(v)}</td><td class="${v >= 10000 ? "suba" : "baja"}">${fmtP(v / 10000 - 1)}</td></tr>`;
+  const bs = c.backtest_senales || {}, br = c.backtest_rotacion || {};
+  const graf = (b, nombre, color) => b.curva ? lineas([{nombre, valores: b.curva.map(p => p[1]), color}, {nombre: "Quietos", valores: b.curva.map(p => p[2]), color: col("--afuera")}], {base: 10000, formato: v => "$" + fmtN(v / 1000, 0) + "k"}) : "";
+  const tab = (b, nombre) => b.estrategia ? `<table class="tabla"><thead><tr><th></th><th>${nombre}</th><th>Quietos</th></tr></thead><tbody>
+      ${fila("Rinde por año", b.estrategia.cagr, b.partes_iguales.cagr)}${fila("Peor caída", b.estrategia.max_drawdown, b.partes_iguales.max_drawdown)}${fila("Sharpe", b.estrategia.sharpe, b.partes_iguales.sharpe, false)}</tbody></table>` : "<p class=\"nota\">Sin datos suficientes.</p>";
+  el.innerHTML = `
+    <section class="estado">
+      <p class="grande">USD 10.000 imaginarios</p>
+      <p>Tres carteras con los mismos precios y 30 bps de costo por operación: una sigue las señales al pie de la letra (cada papel con una parte igual del capital), otra la rotación, y la tercera tiene los 13 papeles quietos en partes iguales.</p>
+    </section>
+    <section class="seccion"><h2>Desde que arrancó el seguimiento</h2>${real}
+      ${r.inicio ? `<table class="tabla"><thead><tr><th></th><th>Hoy</th><th>Resultado</th></tr></thead><tbody>${fila3("Señales", f.senales)}${fila3("Rotación", f.rotacion)}${fila3("Quietos", f.quietos)}</tbody></table>
+      <p class="nota">Desde el ${esc(fmtF(r.inicio))}, ${r.ruedas} ${r.ruedas === 1 ? "rueda" : "ruedas"}.${r.inicio_rotacion && r.inicio_rotacion !== r.inicio ? ` La rotación empezó a registrarse el ${esc(fmtF(r.inicio_rotacion))}; antes de eso figura en efectivo.` : ""}</p>` : ""}
+    </section>
+    <section class="seccion"><h2>Señales, hacia atrás desde ${esc((bs.desde || "").slice(0, 4))}</h2>${graf(bs, "Señales", col("--tinta"))}${tab(bs, "Señales")}
+      <p class="nota">Cada papel con la estrategia que el walk-forward eligió año por año, sin mirar el futuro.</p></section>
+    <section class="seccion"><h2>Rotación, hacia atrás desde ${esc((br.desde || "").slice(0, 4))}</h2>${graf(br, "Rotación", col("--mantener"))}${tab(br, "Rotación")}</section>`;
+}
 
 function grafico(p) {
   const s = p.serie, W = 360, H = 200, pad = 6;
@@ -340,7 +459,11 @@ function cerrar() { document.getElementById("detalle").classList.remove("abierto
 window.addEventListener("popstate", () => { if (!location.hash) document.getElementById("detalle").classList.remove("abierto"); });
 document.addEventListener("keydown", e => { if (e.key === "Escape") cerrar(); });
 
-cargar().then(d => { DATOS = d; cabecera(d); filtros(d); pizarra(d); brechas(d); })
+cargar().then(d => {
+  DATOS = d; cabecera(d); filtros(d); pizarra(d); brechas(d); rotacion(d); carteraVista(d);
+  let v = "senales"; try { v = localStorage.getItem("vista") || v; } catch (e) {}
+  if (VISTAS.includes(v)) vista(v);
+})
   .catch(e => {
     document.getElementById("cab-datos").textContent = "Sin datos";
     document.getElementById("pizarra").innerHTML = `<li class="vacio">${esc(e.message)}. El bot actualiza los datos cada día hábil a las 19:17; si es la primera vez, esperá a que corra.</li>`;

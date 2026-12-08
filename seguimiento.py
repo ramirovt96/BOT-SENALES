@@ -58,7 +58,8 @@ def evaluar(registro: list[dict], precios: dict[str, pd.Series], horizonte: int 
     df = pd.DataFrame(filas)
     vacio = {"horizonte": horizonte, "inicio": registro[0]["fecha"] if registro else None,
              "registradas": len(registro), "evaluadas": 0, "acierto": None,
-             "ret_medio_comprado": None, "ret_medio_afuera": None, "por_papel": {}, "cambios": []}
+             "ret_medio_comprado": None, "ret_medio_afuera": None, "por_papel": {}, "cambios": [],
+             "referencias": None}
     if df.empty:
         return vacio
     ev = df[df["evaluada"]]
@@ -72,6 +73,19 @@ def evaluar(registro: list[dict], precios: dict[str, pd.Series], horizonte: int 
         out["ret_medio_afuera"] = _r(afue.mean()) if len(afue) else None
         for t, g in ev.groupby("ticker"):
             out["por_papel"][t] = {"evaluadas": int(len(g)), "acierto": _r(g["acierto"].mean())}
+        # Varas para saber si el acierto vale algo, sobre las MISMAS sugerencias:
+        # - siempre comprado: habría acertado cada vez que el papel subió.
+        # - moneda: acierta la mitad de las veces en promedio. Con pocas
+        #   evaluaciones el azar puede dar bastante más o menos; el margen
+        #   indica el rango donde cae el 95% de las veces. Como las ventanas de
+        #   20 ruedas de días seguidos se pisan, cuenta como evaluaciones
+        #   independientes solo una de cada `horizonte` (criterio conservador).
+        n = max(1.0, len(ev) / horizonte)
+        out["referencias"] = {
+            "siempre_comprado": _r((ev["ret"] > 0).mean()),
+            "moneda": 0.5,
+            "margen_moneda": _r(1.96 * np.sqrt(0.25 / n)),
+        }
 
     # Cambios de señal (compras y ventas) con su resultado hasta hoy.
     cambios = []

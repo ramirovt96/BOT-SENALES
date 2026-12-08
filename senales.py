@@ -203,6 +203,7 @@ def procesar(ticker: str, df: pd.DataFrame, costo_bps: float = 30.0) -> dict:
         "elecciones": {str(a): c for a, c in wf.elecciones["sugerencia"].items()},
         "fibonacci": fib,
         "serie": [round(float(x), 3) for x in cierre.iloc[-260:]],
+        "_wf": {"sugerencia": wf.resultados["sugerencia"], "buy_and_hold": wf.resultados["buy_and_hold"]},
     }
 
 
@@ -217,8 +218,11 @@ def _num(x):
 
 
 def main(carpeta: str, salida: str, log: str | None = None, modo: str = "cierre",
-         fotos_path: str | None = None, foto_simulada: dict | None = None) -> None:
+         fotos_path: str | None = None, foto_simulada: dict | None = None,
+         rot_log: str | None = None, riesgo: str | None = None) -> dict:
     import arbitraje
+    import cartera
+    import rotacion
     import seguimiento
 
     carpeta = Path(carpeta)
@@ -235,6 +239,7 @@ def main(carpeta: str, salida: str, log: str | None = None, modo: str = "cierre"
         except Exception as e:
             print(f"[aviso] {t}: {e}")
     ultima = max(p["fecha"] for p in papeles)
+    wf_res = {p["ticker"]: p.pop("_wf") for p in papeles}
     ahora = pd.Timestamp.now(tz=arbitraje.TZ)
     out = {"generado": ultima, "modo": modo, "actualizado": ahora.isoformat(timespec="minutes"),
            "papeles": papeles, "fx": brechas(carpeta, adrs)}
@@ -260,14 +265,43 @@ def main(carpeta: str, salida: str, log: str | None = None, modo: str = "cierre"
     print(f"Brechas: {sum(p['desalineada'] for p in pares)} desalineadas de {len(pares)}"
           f" (foto {'de ' + foto['momento'] if foto else 'no disponible'})")
 
-    if log and modo == "cierre":   # la provisoria nunca entra en el seguimiento
-        reg = seguimiento.agregar(seguimiento.cargar(Path(log)), papeles)
+    # Rotación con filtro de riesgo país
+    rp = rotacion.cargar_riesgo(riesgo or carpeta / "riesgo_pais.csv")
+    try:
+        rot = rotacion.resultado(adrs, rp, {t: v[2] for t, v in UNIVERSO.items()})
+    except Exception as e:
+        print(f"[aviso] rotación: {e}")
+        rot = {"error": f"No se pudo calcular la rotación: {e}"}
+    pesos_rot = rot.pop("_pesos_hoy", None)
+    out["rotacion"] = rot
+    if "error" not in rot:
+        print(f"Rotación: {'invertida en ' + ', '.join(c['ticker'] for c in rot['cartera']) if rot['cartera'] else 'en efectivo'}"
+              f" (riesgo país {rot['riesgo_pais']} vs media {rot['riesgo_media']})")
+
+    # Seguimiento real: la provisoria nunca entra en los registros
+    reg = seguimiento.cargar(Path(log)) if log else []
+    rlog = cartera.cargar_log(rot_log) if rot_log else []
+    if log and modo == "cierre":
+        reg = seguimiento.agregar(reg, papeles)
         Path(log).write_text(json.dumps(reg, ensure_ascii=False, indent=0))
+        if rot_log and pesos_rot is not None and "error" not in rot:
+            rlog = cartera.agregar_rotacion(rlog, rot["fecha"], pesos_rot)
+            Path(rot_log).write_text(json.dumps(rlog, ensure_ascii=False, indent=0))
+    if log:
         out["seguimiento"] = seguimiento.evaluar(reg, {t: d["Close"] for t, d in adrs.items()})
-    elif log:
-        out["seguimiento"] = seguimiento.evaluar(seguimiento.cargar(Path(log)), {t: d["Close"] for t, d in adrs.items()})
+
+    # Cartera virtual
+    precios = rotacion.panel(adrs)
+    out["cartera"] = {
+        "real": cartera.real(reg, rlog, precios),
+        "backtest_senales": cartera.backtest_senales(wf_res),
+        "backtest_rotacion": {k: rot["backtest"][k] for k in ("desde", "estrategia", "partes_iguales", "curva")}
+                             if "error" not in rot else {},
+    }
+
     Path(salida).write_text(json.dumps(out, ensure_ascii=False))
     print(f"\nGuardado {salida} ({len(papeles)} papeles, datos al {ultima}, modo {modo})")
+    return out
 
 
 if __name__ == "__main__":
@@ -279,5 +313,6 @@ if __name__ == "__main__":
     ap.add_argument("--log", default=None, help="registro de seguimiento (json)")
     ap.add_argument("--modo", choices=["cierre", "provisorio"], default="cierre")
     ap.add_argument("--fotos", default=None, help="registro de fotos de brechas (json)")
+    ap.add_argument("--rotacion", default=None, help="registro de la cartera de rotación (json)")
     a = ap.parse_args()
-    main(a.carpeta, a.salida, a.log, a.modo, a.fotos)
+    main(a.carpeta, a.salida, a.log, a.modo, a.fotos, rot_log=a.rotacion)

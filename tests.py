@@ -134,6 +134,99 @@ def test_brechas_detecta_desalineada_y_escala():
     assert not res["B"]["desalineada"]
 
 
+def _panel_simulado(n=900, k=6, seed=11):
+    rng = np.random.default_rng(seed)
+    idx = pd.bdate_range("2020-01-01", periods=n)
+    adrs = {}
+    for i in range(k):
+        c = 20 * np.cumprod(1 + rng.normal(0.0004 * (i - 2), 0.02, n))
+        adrs[f"T{i}"] = pd.DataFrame({"Close": c}, index=idx)
+    rp = pd.Series(1500 - np.arange(n) * 0.8 + rng.normal(0, 20, n), index=idx)
+    return adrs, rp
+
+
+def test_rotacion_no_mira_el_futuro():
+    import rotacion
+    adrs, rp = _panel_simulado()
+    p = rotacion.panel(adrs)
+    corte = p.index[600]
+    W1, _ = rotacion.pesos(p, rp)
+    p2 = p.copy(); p2.loc[p2.index > corte] *= 0.3
+    rp2 = rp.copy(); rp2.loc[rp2.index >= corte] = 9999      # el riesgo país del mismo día no se usa
+    W2, _ = rotacion.pesos(p2, rp2)
+    assert W1.loc[:corte].equals(W2.loc[:corte])
+
+
+def test_rotacion_reglas():
+    import rotacion
+    adrs, rp = _panel_simulado()
+    p = rotacion.panel(adrs)
+    W, hab = rotacion.pesos(p, rp)
+    assert (W.sum(axis=1) <= 1 + 1e-9).all()
+    assert set(np.round(W.values.ravel(), 6)) <= {0.0, round(1 / 3, 6)}
+    reb_idx = rotacion.fechas_rebalanceo(p.index)
+    assert (W.sum(axis=1).loc[reb_idx][~hab.loc[reb_idx]] == 0).all()   # revisión con riesgo país subiendo: efectivo
+    rp_sube = pd.Series(np.linspace(500, 3000, len(p)), index=p.index)
+    Ws, _ = rotacion.pesos(p, rp_sube)
+    assert Ws.values.sum() == 0
+    # Solo cambia el día de revisión semanal
+    cambios = W.index[(W.diff().abs().sum(axis=1) > 0)]
+    reb = set(rotacion.fechas_rebalanceo(p.index))
+    assert all(d in reb for d in cambios)
+
+
+def test_dia_de_revision():
+    import rotacion
+    lunes = pd.bdate_range("2026-11-30", "2026-12-07")             # termina un lunes
+    assert pd.Timestamp("2026-12-07") not in rotacion.fechas_rebalanceo(lunes)
+    assert pd.Timestamp("2026-12-04") in rotacion.fechas_rebalanceo(lunes)
+    viernes = pd.bdate_range("2026-11-30", "2026-12-11")
+    assert pd.Timestamp("2026-12-11") in rotacion.fechas_rebalanceo(viernes)
+    santo = pd.bdate_range("2026-03-23", "2026-04-02")             # Viernes Santo 2026: 3 de abril
+    assert pd.Timestamp("2026-04-02") in rotacion.fechas_rebalanceo(santo)
+
+
+def test_cartera_real():
+    import cartera
+    idx = pd.bdate_range("2026-12-07", periods=4)
+    precios = pd.DataFrame({"A": [100, 110, 110, 121], "B": [100, 100, 100, 100]}, index=idx, dtype=float)
+    reg = [{"fecha": "2026-12-07", "ticker": "A", "accion": "MANTENER"},
+           {"fecha": "2026-12-07", "ticker": "B", "accion": "AFUERA"}]
+    r = cartera.real(reg, [], precios)
+    # mitad del capital en A desde el día siguiente, menos 30 bps sobre esa mitad al entrar
+    esperado = 10_000 * (1 + 0.5 * 0.10 - 0.5 * 0.003) * (1 + 0.5 * 0.0) * (1 + 0.5 * 0.10)
+    assert abs(r["senales"][-1] - esperado) < 0.5, (r["senales"], esperado)
+    assert abs(r["quietos"][-1] - 10_000 * (1.05) * 1.0 * 1.05) < 0.5
+
+
+def test_referencias_de_acierto():
+    import seguimiento
+    s = pd.Series(np.r_[np.arange(100, 130), np.arange(130, 100, -1)].astype(float),
+                  index=pd.bdate_range("2026-01-01", periods=60))
+    reg = [{"fecha": str(d.date()), "ticker": "X", "accion": "MANTENER", "precio": 1.0, "estrategia": "e"}
+           for d in s.index[:30]]
+    ev = seguimiento.evaluar(reg, {"X": s})
+    ref = ev["referencias"]
+    assert ev["acierto"] == ref["siempre_comprado"]          # siempre comprado == la vara
+    assert ref["moneda"] == 0.5 and ref["margen_moneda"] > 0.3
+
+
+def test_mensaje_de_avisos():
+    import avisos
+    out = {"generado": "2026-12-09", "actualizado": "2026-12-09T16:12-03:00",
+           "papeles": [{"ticker": "GGAL", "accion": "COMPRAR", "precio": 40.5},
+                       {"ticker": "YPF", "accion": "MANTENER", "precio": 30.0}],
+           "rotacion": {"es_rebalanceo": True, "entran": ["CEPU"], "salen": [], "cartera": [{"ticker": "CEPU"}]},
+           "arbitraje": {"pares": [{"desalineada": True, "simultanea": True, "brecha": 0.02, "media": 0.0, "local": "BMA"},
+                                   {"desalineada": True, "simultanea": False, "brecha": 0.02, "media": 0.0, "local": "PAMP"}]}}
+    m = avisos.armar_mensaje(out, "provisorio")
+    assert "Comprar GGAL" in m and "YPF" not in m and "entran CEPU" in m
+    assert "BMA" in m and "PAMP" not in m                    # brechas no simultáneas no avisan
+    assert "BMA" not in avisos.armar_mensaje(out, "cierre")
+    quieto = {"papeles": [{"ticker": "X", "accion": "AFUERA", "precio": 1}], "rotacion": {"es_rebalanceo": False}}
+    assert avisos.armar_mensaje(quieto, "cierre") is None
+
+
 def test_sin_mirar_el_futuro():
     """Cambiar los precios futuros no puede cambiar la señal de hoy."""
     df = serie_simulada()
